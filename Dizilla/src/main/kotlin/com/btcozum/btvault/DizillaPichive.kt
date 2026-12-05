@@ -13,20 +13,23 @@ import java.security.MessageDigest
 object DizillaPichive {
     const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    private const val SALT = "oDesGxmweI"
+    // np.js: window.NP_GATE(n, ee) -> ee(n + ":MOT_u8HCc5:" + base36)[3] & 0xFFF == 0
+    private const val SALT = "MOT_u8HCc5"
 
     private fun solveGate(n: String): String {
         val md = MessageDigest.getInstance("SHA-256")
-        for (i in 0 until 5_000_000) {
+        val prefix = "$n:$SALT:"
+        for (i in 0 until 100_000_000) {
             val nonce = i.toString(36)
-            val h = md.digest((n + SALT + nonce + SALT).toByteArray(Charsets.UTF_8))
-            val w6 = ((h[24].toInt() and 0xFF) shl 24) or
-                ((h[25].toInt() and 0xFF) shl 16) or
-                ((h[26].toInt() and 0xFF) shl 8) or
-                (h[27].toInt() and 0xFF)
-            if ((w6 ushr 20) == 0) return nonce
+            val h = md.digest((prefix + nonce).toByteArray(Charsets.UTF_8))
+            md.reset()
+            val w3 = ((h[12].toInt() and 0xFF) shl 24) or
+                ((h[13].toInt() and 0xFF) shl 16) or
+                ((h[14].toInt() and 0xFF) shl 8) or
+                (h[15].toInt() and 0xFF)
+            if ((w3 and 0xFFF) == 0) return nonce
         }
-        return "0"
+        return ""
     }
 
     private fun extractConfig(html: String): JSONObject? {
@@ -53,7 +56,7 @@ object DizillaPichive {
         } catch (e: Exception) { return false }
         val config = extractConfig(html) ?: return false
         val gateN = config.optJSONObject("gate")?.optString("n").orEmpty()
-        val suffix = if (gateN.isNotBlank()) "&p=${solveGate(gateN)}" else ""
+        val suffix = if (gateN.isNotBlank()) solveGate(gateN).takeIf { it.isNotBlank() }?.let { "&p=$it" } ?: "" else ""
 
         var found = false
         val sources = config.optJSONArray("sources")

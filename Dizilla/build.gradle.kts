@@ -1,4 +1,4 @@
-version = 17
+version = 18
 
 cloudstream {
     authors     = listOf("BTcozum", "keyiflerolsun")
@@ -12,7 +12,7 @@ cloudstream {
      * 2: Slow
      * 3: Beta only
     **/
-    status  = 0 // 2026-11-06: dizilla.la yeni Next.js tema; oynatici API'si yeniden yazilmali
+    status  = 1 // 2026-12: pichive gate formulu duzeltildi (MOT_u8HCc5, word3 & 0xFFF)
     tvTypes = listOf("TvSeries")
     iconUrl = "https://www.google.com/s2/favicons?domain=dizilla.la&sz=%size%"
 }
