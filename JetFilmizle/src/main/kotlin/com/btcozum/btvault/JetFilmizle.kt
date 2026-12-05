@@ -196,6 +196,22 @@ class JetFilmizle : MainAPI() {
 
     /** Bir oynatici embed adresini gercek dosya baglantilarina cevirir. */
     private suspend fun resolveEmbed(embed: String, referer: String, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit): Int {
+        // playerx.info -> sayfadaki jwplayer sources[] (HLS watch/<id>/<token>)
+        if (embed.contains("playerx.info")) {
+            val page = app.get(embed, referer = referer, interceptor = interceptor).text
+            val src = Regex(""""sources"\s*:\s*\[\s*\{\s*"file"\s*:\s*"([^"]+)"\s*,\s*"type"\s*:\s*"hls"""")
+                .find(page)?.groupValues?.get(1)
+                ?: Regex(""""file"\s*:\s*"(watch\/[^"]+)"""").find(page)?.groupValues?.get(1)
+                ?: return 0
+            val file = src.replace("\\/", "/")
+            val abs = if (file.startsWith("http")) file else "https://playerx.info/$file"
+            callback(newExtractorLink(source = "JetFilmizle", name = "PlayerX HLS", url = abs, type = ExtractorLinkType.M3U8) {
+                this.referer = embed
+                this.quality = Qualities.Unknown.value
+            })
+            return 1
+        }
+
         // videopark.top -> worker uzerinden HLS/mp4
         if (embed.contains("videopark.top")) {
             val page = app.get(embed, referer = referer, interceptor = interceptor).text
