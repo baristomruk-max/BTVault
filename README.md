@@ -71,7 +71,7 @@ https://raw.githubusercontent.com/baristomruk-max/BTVault/main/repo.json
     <th>Durum</th>
   </tr>
   <tr><td>🎭 <strong>AnimeciX</strong></td><td>Anime</td><td>✅ Aktif (animecix.tv - canli API, v5)</td></tr>
-  <tr><td>?? <strong>AsyaWatch</strong></td><td>Asya Dizi & Film</td><td>? Aktif (asyawatch.com, v5 - pichive gate (dinamik NP_GATE parser))</td></tr>
+  <tr><td>?? <strong>AsyaWatch</strong></td><td>Asya Dizi & Film</td><td>? Aktif (asyawatch.com, v6 - flight katalog + ld+json bolumler + pichive gate)</td></tr>
   <tr><td>🌍 <strong>BelgeselX</strong></td><td>Belgesel</td><td>✅ Aktif</td></tr>
   <tr><td>📡 <strong>CanliTV</strong></td><td>Canli TV</td><td>✅ Aktif (iptv-org TR listesi + 2 yedek ayna)</td></tr>
   <tr><td>📺 <strong>DDizi</strong></td><td>Yabanci Dizi</td><td>✅ Aktif (ddizi.tel - yeni tema, v2)</td></tr>

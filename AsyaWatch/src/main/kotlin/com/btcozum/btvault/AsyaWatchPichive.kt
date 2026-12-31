@@ -7,6 +7,7 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import okhttp3.Interceptor
 import org.json.JSONObject
 import java.security.MessageDigest
 
@@ -78,40 +79,58 @@ object AsyaWatchPichive {
             (h[b + 3].toInt() and 0xFF)
     }
 
+    /** `window.NP_CONFIG = { ... }` objesini dengeli parantez taramasiyla cikarir. */
     private fun extractConfig(html: String): JSONObject? {
-        val start = html.indexOf("window.NP_CONFIG")
+        val start = html.indexOf("NP_CONFIG")
         if (start < 0) return null
-        val braceStart = html.indexOf('{', start)
-        if (braceStart < 0) return null
-        val endMarker = html.indexOf("window.localStorage2", braceStart).let {
-            if (it < 0) html.indexOf("</script>", braceStart) else it
+        val open = html.indexOf('{', start)
+        if (open < 0) return null
+        var depth = 0
+        var inStr = false
+        var esc = false
+        for (i in open until html.length) {
+            val c = html[i]
+            if (inStr) {
+                when {
+                    esc -> esc = false
+                    c == '\\' -> esc = true
+                    c == '"' -> inStr = false
+                }
+            } else when (c) {
+                '"' -> inStr = true
+                '{' -> depth++
+                '}' -> {
+                    depth--
+                    if (depth == 0) {
+                        return try {
+                            JSONObject(html.substring(open, i + 1))
+                        } catch (e: Exception) {
+                            Log.e("AsyaWatchPichive", "NP_CONFIG parse hatasi: ${e.message}")
+                            null
+                        }
+                    }
+                }
+            }
         }
-        if (endMarker < 0) return null
-        var json = html.substring(braceStart, endMarker).trim()
-        json = json.removeSuffix(";").trim()
-        // NP_CONFIG her zaman } ile biter
-        val lastBrace = json.lastIndexOf('}')
-        if (lastBrace >= 0) json = json.substring(0, lastBrace + 1)
-        return try {
-            JSONObject(json)
-        } catch (e: Exception) {
-            Log.e("AsyaWatchPichive", "NP_CONFIG parse hatasi: ${e.message}")
-            null
-        }
+        Log.e("AsyaWatchPichive", "NP_CONFIG sonu bulunamadi")
+        return null
     }
 
     suspend fun resolve(
         iframeUrl: String,
+        interceptor: Interceptor?,
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
         val origin = Regex("""^(https?://[^/]+)""").find(iframeUrl)?.groupValues?.get(1) ?: return false
         val referer = "$origin/"
         val html = try {
-            app.get(
-                iframeUrl,
-                headers = mapOf("User-Agent" to USER_AGENT, "Referer" to referer)
-            ).text
+            val headers = mapOf("User-Agent" to USER_AGENT, "Referer" to referer)
+            if (interceptor != null) {
+                app.get(iframeUrl, headers = headers, interceptor = interceptor).text
+            } else {
+                app.get(iframeUrl, headers = headers).text
+            }
         } catch (e: Exception) {
             Log.e("AsyaWatchPichive", "iframe alinamadi: ${e.message}")
             return false
@@ -119,7 +138,20 @@ object AsyaWatchPichive {
 
         val config = extractConfig(html) ?: return false
         val gateN = config.optJSONObject("gate")?.optString("n").orEmpty()
-        val suffix = if (gateN.isNotBlank()) solveGate(gateN, html).takeIf { it.isNotBlank() }?.let { "&p=$it" } ?: "" else ""
+        val token = if (gateN.isNotBlank()) solveGate(gateN, html).takeIf { it.isNotBlank() } ?: "" else ""
+
+        fun absUrl(u: String): String = when {
+            u.startsWith("http") -> u
+            u.startsWith("//") -> "https:$u"
+            u.startsWith("/") -> "$origin$u"
+            else -> "$origin/$u"
+        }
+
+        fun withToken(u: String): String {
+            if (token.isEmpty()) return u
+            val sep = if ('?' in u) "&" else "?"
+            return "$u${sep}p=$token"
+        }
 
         var found = false
         val sources = config.optJSONArray("sources")
@@ -127,17 +159,19 @@ object AsyaWatchPichive {
             for (i in 0 until sources.length()) {
                 val src = sources.optJSONObject(i) ?: continue
                 val master = src.optString("master").takeIf { it.isNotBlank() } ?: continue
-                val quality = src.optString("title").ifBlank { "AsyaWatch" }
-                val url = if (suffix.isEmpty()) master else master + suffix
+                val title = src.optString("title").ifBlank { "AsyaWatch" }
+                val url = withToken(absUrl(master))
+                val quality = Regex("""(\d{3,4})""").find(title)?.groupValues?.get(1)?.toIntOrNull()
+                    ?: Qualities.Unknown.value
                 callback.invoke(
                     newExtractorLink(
                         source = "AsyaWatch",
-                        name = "$quality",
+                        name = title,
                         url = url,
                         type = ExtractorLinkType.M3U8
                     ) {
                         this.referer = referer
-                        this.quality = Qualities.Unknown.value
+                        this.quality = quality
                         this.headers = mapOf(
                             "User-Agent" to USER_AGENT,
                             "Referer" to referer
@@ -154,9 +188,7 @@ object AsyaWatchPichive {
                 val sub = subs.optJSONObject(i) ?: continue
                 val url = sub.optString("url").takeIf { it.isNotBlank() } ?: continue
                 val label = sub.optString("label").ifBlank { "Altyazı" }
-                subtitleCallback.invoke(
-                    SubtitleFile(label, if (suffix.isEmpty()) url else url + suffix)
-                )
+                subtitleCallback.invoke(SubtitleFile(label, withToken(absUrl(url))))
             }
         }
 
