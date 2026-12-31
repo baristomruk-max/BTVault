@@ -120,10 +120,11 @@ object AsyaWatchPichive {
         iframeUrl: String,
         interceptor: Interceptor?,
         subtitleCallback: (SubtitleFile) -> Unit,
-        callback: (ExtractorLink) -> Unit
+        callback: (ExtractorLink) -> Unit,
+        refererUrl: String? = null
     ): Boolean {
         val origin = Regex("""^(https?://[^/]+)""").find(iframeUrl)?.groupValues?.get(1) ?: return false
-        val referer = "$origin/"
+        val referer = refererUrl?.takeIf { it.isNotEmpty() } ?: "$origin/"
         val html = try {
             val headers = mapOf("User-Agent" to USER_AGENT, "Referer" to referer)
             if (interceptor != null) {

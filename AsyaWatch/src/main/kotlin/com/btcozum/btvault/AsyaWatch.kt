@@ -21,7 +21,10 @@ class AsyaWatch : MainAPI() {
             // peekBody: yanit govdesini tuketmeden bakar; .string() kullanilirsa
             // sonraki .text cagrisi "closed" hatasi verir.
             val peek = response.peekBody(10 * 1024L).string()
-            if (response.code == 403 || response.code == 503 || peek.contains("Just a moment")) {
+            if (response.code == 403 || response.code == 503 ||
+                peek.contains("Just a moment") || peek.contains("Attention Required") ||
+                peek.contains("blocked") || peek.contains("cloudflare")
+            ) {
                 return cloudflareKiller.intercept(chain)
             }
             return response
@@ -200,7 +203,7 @@ class AsyaWatch : MainAPI() {
 
         var resolved = false
         for (iframe in iframes) {
-            if (AsyaWatchPichive.resolve(iframe, interceptor, subtitleCallback, callback)) resolved = true
+            if (AsyaWatchPichive.resolve(iframe, interceptor, subtitleCallback, callback, data)) resolved = true
         }
         if (resolved) return true
 
