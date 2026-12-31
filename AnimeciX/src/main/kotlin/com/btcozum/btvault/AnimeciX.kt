@@ -155,7 +155,10 @@ class AnimeciX : MainAPI() {
             headers = mapOf("Accept" to "application/json", "Referer" to "https://tau-video.xyz/")
         ).parsedSafe<TauResponse>() ?: return false
 
-        val urls = tau.urls.orEmpty()
+        // yuksek kalite once gelsin; bazi eski 480p dosyalari CDN'de 404 donebiliyor
+        val urls = tau.urls.orEmpty().sortedByDescending { source ->
+            source.label?.filter { it.isDigit() }?.toIntOrNull() ?: 0
+        }
         urls.forEach { source ->
             val url = source.url?.takeIf { it.isNotBlank() } ?: return@forEach
             val digits = source.label?.filter { it.isDigit() } ?: ""
