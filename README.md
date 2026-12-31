@@ -87,7 +87,7 @@ https://raw.githubusercontent.com/baristomruk-max/BTVault/main/repo.json
     <tr><td>?? <strong>HDFilmCehennemi</strong></td><td>Film & Dizi</td><td>? Aktif (hdfilmcehennemi.land)</td></tr>
 <tr><td>🎬 <strong>HDFilmCehennemi2</strong></td><td>Film & Dizi</td><td>✅ Aktif (hdfilmcehennemi2.biz, v3 - yeni Laravel/Livewire temasi, vidload/vidmoly oynatici)</td></tr>
   <tr><td>🎬 <strong>HDFilmIzle</strong></td><td>Film & Dizi</td><td>✅ Aktif (hdfilmizle.live - Vidrame XOR cozucusu)</td></tr>
-  <tr><td>🎬 <strong>IzleAI</strong></td><td>Film & Dizi</td><td>✅ Aktif (selcukflix.app, v10 - Next.js RSC + PBKDF2/AES + dinamik NP_GATE)</td></tr>
+  <tr><td>🎬 <strong>IzleAI</strong></td><td>Film & Dizi</td><td>✅ Aktif (selcukflix.app, v11 - Next.js RSC + PBKDF2/AES + NP_GATE yeni formati + player header)</td></tr>
   <tr><td>🎬 <strong>JetFilmizle</strong></td><td>Film</td><td>✅ Aktif (jetfilmizle.app, v21 - alan adi guncellendi)</td></tr>
   <tr><td>🎬 <strong>KultFilmler</strong></td><td>Film & Dizi</td><td>✅ Aktif (yeni tema guncellendi)</td></tr>
   <tr><td>📺 <strong>powerDizi</strong></td><td>Canli Dizi TV</td><td>✅ Aktif (M3U playlist)</td></tr>

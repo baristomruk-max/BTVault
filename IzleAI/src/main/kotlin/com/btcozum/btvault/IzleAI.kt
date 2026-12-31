@@ -192,13 +192,27 @@ class IzleAI : MainAPI() {
         val origin    = "https:" + if (playerUrl.startsWith("//")) playerUrl else playerUrl.substringAfter("://").let { "//$it" }
         val frameUrl  = if (playerUrl.startsWith("http")) playerUrl else "https:$playerUrl"
 
-        val page = app.get(frameUrl, referer = data, interceptor = interceptor).text
+        val page = app.get(
+            frameUrl,
+            referer = data,
+            headers = mapOf(
+                "User-Agent" to PLAYER_UA,
+                "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language" to "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
+                "Sec-Fetch-Dest" to "iframe",
+                "Sec-Fetch-Mode" to "navigate",
+                "Sec-Fetch-Site" to "cross-site",
+                "Upgrade-Insecure-Requests" to "1"
+            ),
+            interceptor = interceptor
+        ).text
         val cfg  = extractJson(page, "window.NP_CONFIG = ")
             ?.let { runCatching { iaiMapper.readTree(it) }.getOrNull() }
             ?: return false
 
         val gateN  = cfg.path("gate").path("n").asText(null)?.orNullOrBlank()
-        val token  = if (gateN != null) "&p=${gateToken(gateN, page)}" else ""
+        val gateB  = cfg.path("gate").path("b").asInt(12)
+        val token  = if (gateN != null) "&p=${gateToken(gateN, page, gateB)}" else ""
         val frameOrigin = frameUrl.substringBefore("?", "").substringAfter("://").let { "https://${it.substringBefore("/")}" }
 
         var found = false
@@ -217,6 +231,11 @@ class IzleAI : MainAPI() {
                 ) {
                     this.referer = frameUrl
                     this.quality = Qualities.Unknown.value
+                    this.headers = mapOf(
+                        "User-Agent" to PLAYER_UA,
+                        "Referer" to frameUrl,
+                        "Origin" to frameOrigin
+                    )
                 }
             )
             found = true
@@ -298,51 +317,148 @@ class IzleAI : MainAPI() {
         }.getOrNull()?.takeIf { it.contains("/") }
 
     /**
-     * Sayfadaki inline `window.NP_GATE=function(...){...}` tanimindan tohumu, nonce tabanini
-     * ve kabul kosulunu okuyup nonce'u cozer (site kodu degisirse kendini uyarlar):
-     *   eski: SHA-256(n + ":MOT_u8HCc5:" + nonce36)[3] & 0xFFF == 0
-     *   yeni: SHA-256(n + ":8fRqAKPNXM:" + nonce10)[7] >>> 20 == 0
+     * Sayfadaki inline `window.NP_GATE=function(...){...}` tanimindan mesaj sablonunu,
+     * tohumu, nonce tabanini ve kabul kosulunu dinamik okuyup nonce'u cozer.
+     *
+     * Bilinen formlar:
+     *   2026-11: SHA-256(n + ":SEED:" + nonce36)[7] >>> 20 == 0
+     *   2026-12: SHA-256(nonce10 + "|" + SEED + "|" + n)[4] & 0xFFF == 0
+     * Mesaj sirasi/ayiraci fonksiyon govdesinden cikarildigi icin site degisse de calisir.
      */
-    private fun gateToken(gateN: String, html: String): String? {
-        val start  = html.indexOf("NP_GATE=function")
-        val script = if (start >= 0) html.substring(start, minOf(html.length, start + 800)) else html
+    private fun gateToken(gateN: String, html: String, gateBits: Int = 12): String? {
+        val start  = html.indexOf("NP_GATE")
+        val script = if (start >= 0) html.substring(start, minOf(html.length, start + 1400)) else ""
+        val tpl    = if (script.isNotBlank()) parseGateTemplate(script) else null
+        val md     = MessageDigest.getInstance("SHA-256")
 
-        val seed = Regex("""String\.fromCharCode\(([0-9,]+)\)""").find(script)
-            ?.groupValues?.get(1)
+        if (tpl != null) {
+            val seed = tpl.seedValue ?: GATE_SEED
+            var i = 0
+            while (i < 100_000_000) {
+                val nonce = i.toString(tpl.radix)
+                val message = tpl.buildMessage(nonce, seed, gateN)
+                if (message.isNotEmpty()) {
+                    val h = md.digest(message.toByteArray(Charsets.UTF_8))
+                    md.reset()
+                    val word = wordAt(h, tpl.wordIndex)
+                    val ok = when {
+                        tpl.mask != null  -> (word and tpl.mask) == 0
+                        tpl.shift != null -> (word ushr tpl.shift) == 0
+                        else -> false
+                    }
+                    if (ok) return nonce
+                }
+                i++
+            }
+        }
+
+        // Yedek: np.js varsayilan formati: SHA-256(n + ":" + nonce10)[0] >>> (32-b) == 0
+        val shift = 32 - gateBits.coerceIn(1, 31)
+        var i = 0
+        while (i < 100_000_000) {
+            val nonce = i.toString(10)
+            val h = md.digest("$gateN:$nonce".toByteArray(Charsets.UTF_8))
+            md.reset()
+            if ((wordAt(h, 0) ushr shift) == 0) return nonce
+            i++
+        }
+        return null
+    }
+
+    // -- NP_GATE sablon cikarimi -------------------------------------------
+
+    private class GateTemplate(
+        val parts: List<Part>,
+        val radix: Int,
+        val wordIndex: Int,
+        val shift: Int?,
+        val mask: Int?,
+        val gateParam: String,
+        val seedVar: String?,
+        val seedValue: String?,
+        val nonceVar: String?
+    ) {
+        sealed class Part {
+            data class Literal(val value: String) : Part()
+            data class Variable(val name: String) : Part()
+        }
+
+        fun buildMessage(nonce: String, seed: String, n: String): String {
+            val sb = StringBuilder()
+            for (part in parts) {
+                when (part) {
+                    is Part.Literal -> sb.append(part.value)
+                    is Part.Variable -> when (part.name) {
+                        gateParam -> sb.append(n)
+                        seedVar -> sb.append(seed)
+                        nonceVar -> sb.append(nonce)
+                        else -> return ""
+                    }
+                }
+            }
+            return sb.toString()
+        }
+    }
+
+    private fun parseGateTemplate(script: String): GateTemplate? {
+        val fnParams = Regex(
+            """NP_GATE\s*=\s*function\s*\(\s*([A-Za-z_$][\w$]*)\s*,\s*([A-Za-z_$][\w$]*)\s*\)"""
+        ).find(script) ?: return null
+        val gateParam = fnParams.groupValues[1]
+        val hashName  = fnParams.groupValues[2]
+
+        val seedMatch = Regex(
+            """([A-Za-z_$][\w$]*)\s*=\s*String\.fromCharCode\(([0-9,\s]+)\)"""
+        ).find(script)
+        val seedVar = seedMatch?.groupValues?.get(1)
+        val seedValue = seedMatch?.groupValues?.get(2)
             ?.split(',')
             ?.mapNotNull { it.trim().toIntOrNull()?.toChar() }
             ?.joinToString("")
             ?.takeIf { it.isNotEmpty() }
-            ?: GATE_SEED
 
-        val radix     = Regex("""toString\((\d+)\)""").find(script)?.groupValues?.get(1)?.toIntOrNull() ?: 36
-        val shiftCond = Regex("""\)\[(\d+)\]\s*>>>\s*(\d+)""").find(script)
-        val andCond   = Regex("""\)\[(\d+)\]\s*&\s*(\d+)""").find(script)
+        val nonceMatch = Regex(
+            """([A-Za-z_$][\w$]*)\s*=\s*[A-Za-z_$][\w$]*\.toString\(\s*(\d+)\s*\)"""
+        ).find(script)
+        val nonceVar = nonceMatch?.groupValues?.get(1)
+        val radix = nonceMatch?.groupValues?.get(2)?.toIntOrNull() ?: 10
 
-        val md     = MessageDigest.getInstance("SHA-256")
-        val prefix = "$gateN:$seed:"
-        var n = 0
-        while (n < 100_000_000) {
-            val nonce = n.toString(radix)
-            val h = md.digest((prefix + nonce).toByteArray(Charsets.UTF_8))
-            md.reset()
-            val ok = when {
-                shiftCond != null -> {
-                    val idx = shiftCond.groupValues[1].toIntOrNull() ?: 0
-                    val sh  = shiftCond.groupValues[2].toIntOrNull() ?: 0
-                    (wordAt(h, idx) ushr sh) == 0
-                }
-                andCond != null -> {
-                    val idx  = andCond.groupValues[1].toIntOrNull() ?: 0
-                    val mask = andCond.groupValues[2].toIntOrNull() ?: 0xFFF
-                    (wordAt(h, idx) and mask) == 0
-                }
-                else -> (wordAt(h, 7) ushr 20) == 0
+        val call = Regex(
+            """\b${Regex.escape(hashName)}\s*\(\s*([\s\S]*?)\)\s*\[(\d+)\]\s*(?:(&|>>>)\s*(\d+))?"""
+        ).find(script) ?: return null
+
+        val expr = call.groupValues[1]
+        val wordIndex = call.groupValues[2].toIntOrNull() ?: 0
+        val op = call.groups[3]?.value
+        val opValue = call.groupValues[4].toIntOrNull()
+        val mask = if (op == "&") opValue ?: 0xFFF else null
+        val shift = if (op == ">>>") opValue ?: 0 else null
+
+        val parts = mutableListOf<GateTemplate.Part>()
+        val tokenRx = Regex("""'([^']*)'|"([^"]*)"|([A-Za-z_$][\w$]*)""")
+        for (t in tokenRx.findAll(expr)) {
+            val g1 = t.groups[1]
+            val g2 = t.groups[2]
+            val g3 = t.groups[3]
+            when {
+                g1 != null -> parts.add(GateTemplate.Part.Literal(g1.value))
+                g2 != null -> parts.add(GateTemplate.Part.Literal(g2.value))
+                g3 != null -> parts.add(GateTemplate.Part.Variable(g3.value))
             }
-            if (ok) return nonce
-            n++
         }
-        return null
+        if (parts.none { it is GateTemplate.Part.Variable }) return null
+
+        return GateTemplate(
+            parts = parts,
+            radix = radix,
+            wordIndex = wordIndex,
+            shift = shift,
+            mask = mask,
+            gateParam = gateParam,
+            seedVar = seedVar,
+            seedValue = seedValue,
+            nonceVar = nonceVar
+        )
     }
 
     private fun wordAt(h: ByteArray, idx: Int): Int {
@@ -474,6 +590,8 @@ class IzleAI : MainAPI() {
 
     companion object {
         private const val GATE_SEED = "MOT_u8HCc5"
+        private const val PLAYER_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
         private val iaiMapper = jacksonObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
