@@ -3,6 +3,7 @@ package com.btcozum.btvault
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.lagradost.cloudstream3.*
+import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.LoadResponse.Companion.addActors
 import com.lagradost.cloudstream3.network.CloudflareKiller
 import com.lagradost.cloudstream3.utils.*
@@ -192,7 +193,10 @@ class AsyaWatch : MainAPI() {
     override suspend fun loadLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit): Boolean {
         val html = app.get(data, interceptor = interceptor).text
         val flight = flightText(html)
-        val combined = if (flight === html) html else "$flight\n$html"
+        // Flight JSON icinde slash'lar escaped (\/) gecebiliyor; regex oncesi
+        // tum birlesik metni normalize et.
+        val combined = (if (flight === html) html else "$flight\n$html")
+            .replace("\\/", "/")
 
         // 2026-12: kaynaklar pichive iframe (NP player + proof-of-work kapisi).
         // Filmlerde protokol-goreli (//four.pichive.online/...) olabiliyor.
@@ -209,18 +213,31 @@ class AsyaWatch : MainAPI() {
 
         // Yedek: sayfada dogrudan m3u8 varsa
         val direct = Regex("""https?://[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*""").find(combined)?.value
-            ?: return false
-        callback.invoke(
-            newExtractorLink(
-                source = name,
-                name = name,
-                url = direct,
-                ExtractorLinkType.M3U8
-            ) {
-                this.referer = data
-            }
-        )
-        return true
+        if (direct != null) {
+            callback.invoke(
+                newExtractorLink(
+                    source = name,
+                    name = name,
+                    url = direct,
+                    ExtractorLinkType.M3U8
+                ) {
+                    this.referer = data
+                }
+            )
+            return true
+        }
+
+        // Sayfada hic iframe/m3u8 yoksa gercekten oynatilabilir kaynak yoktur
+        // (telifli bolumlerde sources bos + gate=copyright gelir). "Baglanti
+        // bulunamadi" dogru mesajdir. Ama iframe gorunup de cozulemediyse
+        // (Cloudflare engeli, gate degisikligi) kullaniciya nedeni bildir.
+        if (iframes.isNotEmpty()) {
+            throw ErrorLoadingException(
+                "Video kaynagi (pichive) su anda engelleniyor veya yanit vermiyor. " +
+                    "Daha sonra tekrar deneyin; sorun surerse uygulama guncellemesini kontrol edin."
+            )
+        }
+        return false
     }
 
     // ---------------------------------------------------------------- flight / parser
@@ -342,6 +359,10 @@ class AsyaWatch : MainAPI() {
         private val FLIGHT_PUSH = Regex("""self\.__next_f\.push\(\[1,("[\s\S]*?")\]\)""")
         private val SERIES_START = Regex("\\{\"id\":\"s\\d+\",\"sid\":\\d+,\"")
         private val FILM_START = Regex("\\{\"id\":\\d+,\"t\":")
-        private val IFRAME_REGEX = Regex("""(?:https?:)?//[A-Za-z0-9.\-]+/iframe\.php\?v=[A-Za-z0-9_\-]+""")
+        // v parametresi query icinde herhangi bir sirada olabilir; onundeki
+        // parametreleri de eslesmeye dahil et (or: iframe.php?x=1&v=...).
+        private val IFRAME_REGEX = Regex(
+            """(?:https?:)?//[A-Za-z0-9.\-]+/iframe\.php\?[^\s"'<>\\]*?\bv=[A-Za-z0-9_\-]+"""
+        )
     }
 }
