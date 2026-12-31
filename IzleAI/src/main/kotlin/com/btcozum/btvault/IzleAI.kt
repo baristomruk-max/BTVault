@@ -8,7 +8,8 @@
 //   oynatici -> flight icindeki "player" { enc:{ciphertext,iv,salt}, k }
 //              PBKDF2-SHA512(999) + AES-256-CBC -> //four.pichive.online/iframe.php?v=...
 //              sayfadaki window.NP_CONFIG -> sources[].master + gate.n
-//              gate token = SHA-256(gateN:MO T_u8HCc5:<base36>)[3] & 0xFFF == 0
+//              gate token = inline window.NP_GATE tanimindan dinamik cozulur
+//              (tohum + nonce tabani + kosul sayfadan okunur)
 //              master + "&p=<token>" -> HLS ; subtitles[] + p -> VTT
 
 package com.btcozum.btvault
@@ -197,7 +198,7 @@ class IzleAI : MainAPI() {
             ?: return false
 
         val gateN  = cfg.path("gate").path("n").asText(null)?.orNullOrBlank()
-        val token  = if (gateN != null) "&p=${gateToken(gateN)}" else ""
+        val token  = if (gateN != null) "&p=${gateToken(gateN, page)}" else ""
         val frameOrigin = frameUrl.substringBefore("?", "").substringAfter("://").let { "https://${it.substringBefore("/")}" }
 
         var found = false
@@ -296,23 +297,61 @@ class IzleAI : MainAPI() {
             String(c.doFinal(ct), Charsets.UTF_8).trim()
         }.getOrNull()?.takeIf { it.contains("/") }
 
-    /** np.js `ee()` ayni: SHA-256 ozeti 8 big-endian kelime; [3] & 0xFFF == 0 olana kadar base36 say. */
-    private fun gateToken(gateN: String): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        val prefix = "$gateN:$GATE_SEED:"
+    /**
+     * Sayfadaki inline `window.NP_GATE=function(...){...}` tanimindan tohumu, nonce tabanini
+     * ve kabul kosulunu okuyup nonce'u cozer (site kodu degisirse kendini uyarlar):
+     *   eski: SHA-256(n + ":MOT_u8HCc5:" + nonce36)[3] & 0xFFF == 0
+     *   yeni: SHA-256(n + ":8fRqAKPNXM:" + nonce10)[7] >>> 20 == 0
+     */
+    private fun gateToken(gateN: String, html: String): String? {
+        val start  = html.indexOf("NP_GATE=function")
+        val script = if (start >= 0) html.substring(start, minOf(html.length, start + 800)) else html
+
+        val seed = Regex("""String\.fromCharCode\(([0-9,]+)\)""").find(script)
+            ?.groupValues?.get(1)
+            ?.split(',')
+            ?.mapNotNull { it.trim().toIntOrNull()?.toChar() }
+            ?.joinToString("")
+            ?.takeIf { it.isNotEmpty() }
+            ?: GATE_SEED
+
+        val radix     = Regex("""toString\((\d+)\)""").find(script)?.groupValues?.get(1)?.toIntOrNull() ?: 36
+        val shiftCond = Regex("""\)\[(\d+)\]\s*>>>\s*(\d+)""").find(script)
+        val andCond   = Regex("""\)\[(\d+)\]\s*&\s*(\d+)""").find(script)
+
+        val md     = MessageDigest.getInstance("SHA-256")
+        val prefix = "$gateN:$seed:"
         var n = 0
         while (n < 100_000_000) {
-            val s = n.toString(36)
-            val h = md.digest((prefix + s).toByteArray(Charsets.UTF_8))
+            val nonce = n.toString(radix)
+            val h = md.digest((prefix + nonce).toByteArray(Charsets.UTF_8))
             md.reset()
-            val w = ((h[12].toInt() and 0xFF) shl 24) or
-                    ((h[13].toInt() and 0xFF) shl 16) or
-                    ((h[14].toInt() and 0xFF) shl 8) or
-                    (h[15].toInt() and 0xFF)
-            if (w and 0xFFF == 0) return s
+            val ok = when {
+                shiftCond != null -> {
+                    val idx = shiftCond.groupValues[1].toIntOrNull() ?: 0
+                    val sh  = shiftCond.groupValues[2].toIntOrNull() ?: 0
+                    (wordAt(h, idx) ushr sh) == 0
+                }
+                andCond != null -> {
+                    val idx  = andCond.groupValues[1].toIntOrNull() ?: 0
+                    val mask = andCond.groupValues[2].toIntOrNull() ?: 0xFFF
+                    (wordAt(h, idx) and mask) == 0
+                }
+                else -> (wordAt(h, 7) ushr 20) == 0
+            }
+            if (ok) return nonce
             n++
         }
-        return ""
+        return null
+    }
+
+    private fun wordAt(h: ByteArray, idx: Int): Int {
+        val b = idx * 4
+        if (b < 0 || b + 3 >= h.size) return 0
+        return ((h[b].toInt() and 0xFF) shl 24) or
+               ((h[b + 1].toInt() and 0xFF) shl 16) or
+               ((h[b + 2].toInt() and 0xFF) shl 8) or
+               (h[b + 3].toInt() and 0xFF)
     }
 
     /** Standart PBKDF2 (RFC 2809) - HMAC-SHA512; Android API < 26'da da calisir. */

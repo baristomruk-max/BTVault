@@ -71,7 +71,7 @@ https://raw.githubusercontent.com/baristomruk-max/BTVault/main/repo.json
     <th>Durum</th>
   </tr>
   <tr><td>🎭 <strong>AnimeciX</strong></td><td>Anime</td><td>✅ Aktif</td></tr>
-  <tr><td>?? <strong>AsyaWatch</strong></td><td>Asya Dizi & Film</td><td>? Aktif (asyawatch.com, v4 - pichive gate duzeltildi)</td></tr>
+  <tr><td>?? <strong>AsyaWatch</strong></td><td>Asya Dizi & Film</td><td>? Aktif (asyawatch.com, v5 - pichive gate (dinamik NP_GATE parser))</td></tr>
   <tr><td>🌍 <strong>BelgeselX</strong></td><td>Belgesel</td><td>✅ Aktif</td></tr>
   <tr><td>📡 <strong>CanliTV</strong></td><td>Canli TV</td><td>✅ Aktif (iptv-org TR listesi + 2 yedek ayna)</td></tr>
   <tr><td>📺 <strong>DDizi</strong></td><td>Yabanci Dizi</td><td>✅ Aktif (ddizi.tel - yeni tema, v2)</td></tr>
@@ -80,14 +80,14 @@ https://raw.githubusercontent.com/baristomruk-max/BTVault/main/repo.json
   <tr><td>📺 <strong>DiziMag</strong></td><td>Yabanci Dizi</td><td>✅ Aktif (dizimag.onl, v2 - alan adi guncellendi)</td></tr>
   <tr><td>📺 <strong>Dizipod</strong></td><td>Yabanci Dizi & Film</td><td>✅ Aktif (dizipod.com - TR altyazili)</td></tr>
   <tr><td>📺 <strong>DiziYou</strong></td><td>Yabanci Dizi</td><td>✅ Aktif (diziyou.one)</td></tr>
-<tr><td>📺 <strong>Dizilla</strong></td><td>Yabanci Dizi</td><td>✅ Aktif (dizilla.la, v18 - pichive gate duzeltildi)</td></tr>
+<tr><td>📺 <strong>Dizilla</strong></td><td>Yabanci Dizi</td><td>✅ Aktif (dizilla.la, v19 - pichive gate (dinamik NP_GATE parser))</td></tr>
   <tr><td>📡 <strong>DMax</strong></td><td>Belgesel & TV</td><td>✅ Aktif (dmax.com.tr)</td></tr>
   <tr><td>🎬 <strong>FilmMakinesi</strong></td><td>Film</td><td>✅ Aktif (filmmakinesi.to - CloseLoad/Rapid extractor)</td></tr>
   <tr><td>🎬 <strong>FilmModu</strong></td><td>Film</td><td>✅ Aktif (filmmodu.one - schema.org microdata + lazy afis)</td></tr>
     <tr><td>?? <strong>HDFilmCehennemi</strong></td><td>Film & Dizi</td><td>? Aktif (hdfilmcehennemi.land)</td></tr>
 <tr><td>🎬 <strong>HDFilmCehennemi2</strong></td><td>Film & Dizi</td><td>✅ Aktif (hdfilmcehennemi2.biz, v3 - yeni Laravel/Livewire temasi, vidload/vidmoly oynatici)</td></tr>
   <tr><td>🎬 <strong>HDFilmIzle</strong></td><td>Film & Dizi</td><td>✅ Aktif (hdfilmizle.live - Vidrame XOR cozucusu)</td></tr>
-  <tr><td>🎬 <strong>IzleAI</strong></td><td>Film & Dizi</td><td>✅ Aktif (selcukflix.app, v9 - Next.js RSC + PBKDF2/AES zinciri (peekBody fix))</td></tr>
+  <tr><td>🎬 <strong>IzleAI</strong></td><td>Film & Dizi</td><td>✅ Aktif (selcukflix.app, v10 - Next.js RSC + PBKDF2/AES + dinamik NP_GATE)</td></tr>
   <tr><td>🎬 <strong>JetFilmizle</strong></td><td>Film</td><td>✅ Aktif (jetfilmizle.app, v21 - alan adi guncellendi)</td></tr>
   <tr><td>🎬 <strong>KultFilmler</strong></td><td>Film & Dizi</td><td>✅ Aktif (yeni tema guncellendi)</td></tr>
   <tr><td>📺 <strong>powerDizi</strong></td><td>Canli Dizi TV</td><td>✅ Aktif (M3U playlist)</td></tr>

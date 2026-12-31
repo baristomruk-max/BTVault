@@ -13,23 +13,55 @@ import java.security.MessageDigest
 object DizillaPichive {
     const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    // np.js: window.NP_GATE(n, ee) -> ee(n + ":MOT_u8HCc5:" + base36)[3] & 0xFFF == 0
+    // Sayfadaki inline window.NP_GATE tanimindan tohum, nonce tabani ve kosulu okur.
     private const val SALT = "MOT_u8HCc5"
 
-    private fun solveGate(n: String): String {
+    private fun solveGate(n: String, html: String): String {
+        val start = html.indexOf("NP_GATE=function")
+        val script = if (start >= 0) html.substring(start, minOf(html.length, start + 800)) else html
+        val seed = Regex("String\\.fromCharCode\\(([0-9,]+)\\)").find(script)
+            ?.groupValues?.get(1)
+            ?.split(',')
+            ?.mapNotNull { it.trim().toIntOrNull()?.toChar() }
+            ?.joinToString("")
+            ?.takeIf { it.isNotEmpty() }
+            ?: SALT
+        val radix = Regex("toString\\((\\d+)\\)").find(script)?.groupValues?.get(1)?.toIntOrNull() ?: 36
+        val shiftCond = Regex("\\)\\[(\\d+)\\]\\s*>>>\\s*(\\d+)").find(script)
+        val andCond = Regex("\\)\\[(\\d+)\\]\\s*&\\s*(\\d+)").find(script)
         val md = MessageDigest.getInstance("SHA-256")
-        val prefix = "$n:$SALT:"
-        for (i in 0 until 100_000_000) {
-            val nonce = i.toString(36)
+        val prefix = "$n:$seed:"
+        var i = 0
+        while (i < 100_000_000) {
+            val nonce = i.toString(radix)
             val h = md.digest((prefix + nonce).toByteArray(Charsets.UTF_8))
             md.reset()
-            val w3 = ((h[12].toInt() and 0xFF) shl 24) or
-                ((h[13].toInt() and 0xFF) shl 16) or
-                ((h[14].toInt() and 0xFF) shl 8) or
-                (h[15].toInt() and 0xFF)
-            if ((w3 and 0xFFF) == 0) return nonce
+            val ok = when {
+                shiftCond != null -> {
+                    val idx = shiftCond.groupValues[1].toIntOrNull() ?: 0
+                    val sh = shiftCond.groupValues[2].toIntOrNull() ?: 0
+                    (wordAt(h, idx) ushr sh) == 0
+                }
+                andCond != null -> {
+                    val idx = andCond.groupValues[1].toIntOrNull() ?: 0
+                    val mask = andCond.groupValues[2].toIntOrNull() ?: 0xFFF
+                    (wordAt(h, idx) and mask) == 0
+                }
+                else -> (wordAt(h, 7) ushr 20) == 0
+            }
+            if (ok) return nonce
+            i++
         }
         return ""
+    }
+
+    private fun wordAt(h: ByteArray, idx: Int): Int {
+        val b = idx * 4
+        if (b < 0 || b + 3 >= h.size) return 0
+        return ((h[b].toInt() and 0xFF) shl 24) or
+            ((h[b + 1].toInt() and 0xFF) shl 16) or
+            ((h[b + 2].toInt() and 0xFF) shl 8) or
+            (h[b + 3].toInt() and 0xFF)
     }
 
     private fun extractConfig(html: String): JSONObject? {
@@ -56,7 +88,7 @@ object DizillaPichive {
         } catch (e: Exception) { return false }
         val config = extractConfig(html) ?: return false
         val gateN = config.optJSONObject("gate")?.optString("n").orEmpty()
-        val suffix = if (gateN.isNotBlank()) solveGate(gateN).takeIf { it.isNotBlank() }?.let { "&p=$it" } ?: "" else ""
+        val suffix = if (gateN.isNotBlank()) solveGate(gateN, html).takeIf { it.isNotBlank() }?.let { "&p=$it" } ?: "" else ""
 
         var found = false
         val sources = config.optJSONArray("sources")
