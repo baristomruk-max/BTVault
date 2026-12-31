@@ -6,6 +6,7 @@ package com.btcozum.btvault
 import android.util.Log
 import org.jsoup.nodes.Element
 import com.lagradost.cloudstream3.*
+import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.network.CloudflareKiller
 import okhttp3.Interceptor
 import okhttp3.Response
@@ -18,9 +19,14 @@ class Dizilla : MainAPI() {
 
     class CloudflareInterceptor(private val cloudflareKiller: CloudflareKiller): Interceptor {
         override fun intercept(chain: Interceptor.Chain): Response {
-            val request = chain.request()
-            val response = chain.proceed(request)
-            if (response.body?.string()?.contains("Just a moment") == true) {
+            val response = chain.proceed(chain.request())
+            // peekBody govdeyi tuketmeden bakar; body.string() kullanilirsa
+            // sonraki .text cagrisi "closed" hatasi verir.
+            val peek = runCatching { response.peekBody(10 * 1024L).string() }.getOrNull().orEmpty()
+            if (response.code == 403 || response.code == 503 ||
+                peek.contains("Just a moment") || peek.contains("Attention Required") ||
+                peek.contains("blocked") || peek.contains("cloudflare")
+            ) {
                 return cloudflareKiller.intercept(chain)
             }
             return response
@@ -168,15 +174,33 @@ class Dizilla : MainAPI() {
     }
 
     override suspend fun loadLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit): Boolean {
-        val html = app.get(data, interceptor = interceptor).text
-        val pichiveUrls = Regex("https://[A-Za-z0-9.\\-]+/iframe\\.php\\?v=[A-Za-z0-9_\\-]+")
-            .findAll(html).map { it.value }.distinct().toList()
+        // Flight/JSON icindeki escaped slash'lar (\/) regex oncesi normalize edilir.
+        val html = app.get(data, interceptor = interceptor).text.replace("\\/", "/")
+        val pichiveUrls = IFRAME_REGEX.findAll(html)
+            .map { it.value.let { u -> if (u.startsWith("//")) "https:$u" else u } }
+            .distinct()
+            .toList()
         if (pichiveUrls.isEmpty()) return false
 
         var resolved = false
         for (u in pichiveUrls) {
-            if (DizillaPichive.resolve(u, subtitleCallback, callback)) resolved = true
+            if (DizillaPichive.resolve(u, subtitleCallback, callback, data, interceptor)) resolved = true
         }
-        return resolved
+        if (resolved) return true
+
+        // Iframe gorunuyor ama cozulemiyorsa (Cloudflare/gate degisikligi)
+        // kullaniciya genel "baglanti bulunamadi" yerine aciklayici hata goster.
+        throw ErrorLoadingException(
+            "Video kaynagi (pichive) su anda engelleniyor veya yanit vermiyor. " +
+                "Daha sonra tekrar deneyin; sorun surerse uygulama guncellemesini kontrol edin."
+        )
+    }
+
+    companion object {
+        // v parametresi query icinde herhangi bir sirada olabilir; protokol-goreli
+        // (//host/...) adresler de eslesir.
+        private val IFRAME_REGEX = Regex(
+            """(?:https?:)?//[A-Za-z0-9.\-]+/iframe\.php\?[^\s"'<>\\]*?\bv=[A-Za-z0-9_\-]+"""
+        )
     }
 }

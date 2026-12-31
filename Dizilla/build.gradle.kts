@@ -1,4 +1,4 @@
-version = 19
+version = 20
 
 cloudstream {
     authors     = listOf("BTcozum", "keyiflerolsun")
@@ -12,7 +12,7 @@ cloudstream {
      * 2: Slow
      * 3: Beta only
     **/
-    status  = 1 // 2026-12: pichive gate formulu duzeltildi (MOT_u8HCc5, word3 & 0xFFF)
+    status  = 1 // 2026-12: pichive NP_GATE dinamik sablon (nonce|seed|n) + dogru Referer, v20
     tvTypes = listOf("TvSeries")
     iconUrl = "https://www.google.com/s2/favicons?domain=dizilla.la&sz=%size%"
 }
