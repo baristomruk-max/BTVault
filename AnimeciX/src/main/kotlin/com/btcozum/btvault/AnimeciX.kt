@@ -15,7 +15,8 @@ class AnimeciX : MainAPI() {
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
             val response = chain.proceed(request)
-            if (response.body?.string()?.contains("Just a moment") == true) {
+            // body'yi tuketmeden sadece ilk 10KB'a bak (response.body?.string() .text() cagrisinda "closed" hatasi verir)
+            if (response.peekBody(10 * 1024).string().contains("Just a moment")) {
                 return cloudflareKiller.intercept(chain)
             }
             return response
@@ -58,7 +59,11 @@ class AnimeciX : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val response = app.get("${mainUrl}/secure/search/${query}?limit=20", interceptor = interceptor).parsedSafe<Search>() ?: return listOf()
+        val response = app.get(
+            "${mainUrl}/secure/search/${query}?limit=20",
+            headers = mapOf("x-e-h" to E_H, "X-Requested-With" to "fetch"),
+            interceptor = interceptor
+        ).parsedSafe<Search>() ?: return listOf()
         return response.results.map { anime ->
             newAnimeSearchResponse(anime.title, "${mainUrl}/secure/titles/${anime.id}?titleId=${anime.id}", TvType.Anime) { this.posterUrl = fixUrlNull(anime.poster) }
         }
@@ -96,7 +101,9 @@ class AnimeciX : MainAPI() {
 
         val displayTitle = listOf(response.title.name, response.title.nameEnglish, response.title.nameRomanji, response.title.title)
             .firstOrNull { !it.isNullOrBlank() }?.trim() ?: return null
-        val year = response.title.year ?: response.title.releaseDate?.substringBefore("-")?.toIntOrNull()
+        val year = response.title.year
+            ?: response.title.releaseDateSnake?.substringBefore("-")?.toIntOrNull()
+            ?: response.title.releaseDate?.substringBefore("-")?.toIntOrNull()
 
         if (episodes.isNotEmpty()) {
             return newTvSeriesLoadResponse(displayTitle, url, TvType.Anime, episodes) {
@@ -151,16 +158,17 @@ class AnimeciX : MainAPI() {
 
     data class LastEpisodesResponse(@JsonProperty("data") val data: List<LastEpisode> = emptyList())
     data class LastEpisode(
+        // canli API snake_case donduruyor: title_id, season_number, episode_number, title_name, title_poster
         @JsonProperty("id") val id: Int = 0,
-        @JsonProperty("titleId") val titleId: Int = 0,
-        @JsonProperty("titleName") val titleName: String = "",
-        @JsonProperty("titlePoster") val titlePoster: String? = null,
-        @JsonProperty("seasonNumber") val seasonNumber: Int = 1,
-        @JsonProperty("episodeNumber") val episodeNumber: Int = 1
+        @JsonProperty("title_id") val titleId: Int = 0,
+        @JsonProperty("title_name") val titleName: String = "",
+        @JsonProperty("title_poster") val titlePoster: String? = null,
+        @JsonProperty("season_number") val seasonNumber: Int = 1,
+        @JsonProperty("episode_number") val episodeNumber: Int = 1
     )
     data class Category(@JsonProperty("pagination") val pagination: Pagination? = null)
     data class Pagination(@JsonProperty("data") val data: List<AnimeItem> = emptyList())
-    data class AnimeItem(@JsonProperty("id") val id: Int = 0, @JsonProperty("title") val title: String = "", @JsonProperty("poster") val poster: String? = null)
+    data class AnimeItem(@JsonProperty("id") val id: Int = 0, @JsonProperty("name") val title: String = "", @JsonProperty("poster") val poster: String? = null)
     data class Search(@JsonProperty("results") val results: List<AnimeItem> = emptyList())
     data class TitleResponse(@JsonProperty("title") val title: TitleDetail)
     data class TitleDetail(

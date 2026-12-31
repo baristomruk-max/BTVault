@@ -21,13 +21,14 @@ class DiziYou : MainAPI() {
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
             val response = chain.proceed(request)
-            if (response.body?.string()?.contains("Just a moment") == true) {
+            // body'yi tuketmeden sadece ilk 10KB'a bak (response.body?.string() .text() cagrisinda "closed" hatasi verir)
+            if (response.peekBody(10 * 1024).string().contains("Just a moment")) {
                 return cloudflareKiller.intercept(chain)
             }
             return response
         }
     }
-    override var mainUrl              = "https://www.diziyou.one"
+    override var mainUrl              = "https://www.diziyou.love"
     override var name                 = "DiziYou"
     override val hasMainPage          = true
     override var lang                 = "tr"
