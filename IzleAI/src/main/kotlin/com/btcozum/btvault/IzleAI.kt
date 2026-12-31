@@ -36,9 +36,12 @@ class IzleAI : MainAPI() {
 
     class CloudflareInterceptor(private val cloudflareKiller: CloudflareKiller): Interceptor {
         override fun intercept(chain: Interceptor.Chain): Response {
-            val request = chain.request()
+            val request  = chain.request()
             val response = chain.proceed(request)
-            if (response.body?.string()?.contains("Just a moment") == true) {
+            // peekBody: yanit govdesini tuketmeden bakar; .string() kullanilirsa
+            // asagidaki .text cagrisi "closed" hatasi verir.
+            val peek = response.peekBody(10 * 1024L).string()
+            if (response.code == 403 || response.code == 503 || peek.contains("Just a moment")) {
                 return cloudflareKiller.intercept(chain)
             }
             return response
